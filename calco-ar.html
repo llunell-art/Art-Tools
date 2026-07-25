@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Calco AR · Lightbox digital</title>
+<style>
+  :root{
+    --ink:#14120f;
+    --ink-2:#1d1a15;
+    --paper:#f4ede0;
+    --amber:#e8a33d;
+    --amber-dim:#8a651f;
+    --line:#3a352c;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; height:100%; width:100%;
+    background:var(--ink); color:var(--paper);
+    font-family:var(--sans);
+    overflow:hidden;
+    overscroll-behavior:none;
+  }
+  #stage{
+    position:fixed; inset:0;
+    background:#000;
+    touch-action:none;
+  }
+  video#cam{
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:cover;
+    background:#000;
+  }
+  #overlayWrap{
+    position:absolute; top:0; left:0;
+    transform-origin:center center;
+    pointer-events:none;
+    will-change:transform;
+  }
+  #overlayImg{
+    display:block;
+    max-width:none;
+    user-select:none;
+    -webkit-user-drag:none;
+  }
+
+  /* ---- Boot / permission screen ---- */
+  #boot{
+    position:absolute; inset:0; z-index:30;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(120% 120% at 50% 0%, var(--ink-2), var(--ink));
+    text-align:center; padding:32px;
+  }
+  .brand{
+    font-family:var(--mono);
+    font-size:12px; letter-spacing:.28em; text-transform:uppercase;
+    color:var(--amber); margin-bottom:10px;
+  }
+  #boot h1{
+    font-size:26px; margin:0 0 10px; font-weight:600; letter-spacing:-0.01em;
+  }
+  #boot p{
+    color:#b8ae9c; font-size:14px; line-height:1.5; max-width:320px; margin:0 0 26px;
+  }
+  .btn{
+    appearance:none; border:none; cursor:pointer;
+    font-family:var(--sans); font-weight:600; font-size:15px;
+    padding:14px 26px; border-radius:999px;
+    background:var(--amber); color:#1b1204;
+    display:inline-flex; align-items:center; gap:8px;
+    transition:transform .12s ease, filter .12s ease;
+  }
+  .btn:active{transform:scale(.96);}
+  .btn.ghost{
+    background:transparent; color:var(--paper); border:1px solid var(--line);
+  }
+  #err{
+    margin-top:18px; font-size:12.5px; color:#e08a5a; max-width:320px; display:none;
+  }
+
+  /* ---- Top bar ---- */
+  #topbar{
+    position:absolute; top:0; left:0; right:0; z-index:20;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 10px;
+    background:linear-gradient(180deg, rgba(0,0,0,.55), transparent);
+    transition:opacity .25s ease, transform .25s ease;
+  }
+  #topbar .tag{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--amber); opacity:.9;
+  }
+  .iconbtn{
+    width:38px; height:38px; border-radius:50%;
+    background:rgba(20,18,15,.55); border:1px solid rgba(255,255,255,.12);
+    color:var(--paper); display:flex; align-items:center; justify-content:center;
+    cursor:pointer; backdrop-filter:blur(6px);
+  }
+  .iconbtn:active{background:rgba(232,163,61,.25);}
+
+  /* ---- Bottom dock ---- */
+  #dock{
+    position:absolute; left:0; right:0; bottom:0; z-index:20;
+    padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 14px);
+    background:linear-gradient(0deg, rgba(0,0,0,.7), rgba(0,0,0,.15) 70%, transparent);
+    transition:opacity .25s ease, transform .3s ease;
+  }
+  #dock.hidden, #topbar.hidden{
+    opacity:0; transform:translateY(6px); pointer-events:none;
+  }
+  #topbar.hidden{transform:translateY(-6px);}
+
+  .rail{
+    display:flex; gap:8px; overflow-x:auto; margin-bottom:10px;
+    padding-bottom:2px;
+  }
+  .rail::-webkit-scrollbar{display:none;}
+  .chip{
+    flex:0 0 auto;
+    font-family:var(--mono); font-size:11px; letter-spacing:.06em;
+    padding:8px 13px; border-radius:999px;
+    background:rgba(255,255,255,.06); border:1px solid var(--line);
+    color:#cfc6b5; cursor:pointer; white-space:nowrap;
+  }
+  .chip.active{ background:var(--amber); color:#1b1204; border-color:var(--amber); font-weight:600; }
+
+  .panel{
+    background:rgba(20,18,15,.72);
+    border:1px solid rgba(255,255,255,.08);
+    border-radius:18px;
+    padding:14px 16px 10px;
+    backdrop-filter:blur(10px);
+  }
+  .sliderow{
+    display:flex; align-items:center; gap:12px; margin-bottom:12px;
+  }
+  .sliderow:last-child{margin-bottom:2px;}
+  .sliderow label{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase;
+    color:#8a8172; width:52px; flex:0 0 auto;
+  }
+  .sliderow input[type=range]{
+    flex:1; -webkit-appearance:none; height:3px; background:var(--line); border-radius:2px; outline:none;
+  }
+  .sliderow input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:18px; height:18px; border-radius:50%;
+    background:var(--amber); border:2px solid #1b1204; cursor:pointer; margin-top:-1px;
+  }
+  .sliderow .val{
+    font-family:var(--mono); font-size:11px; color:var(--paper); width:38px; text-align:right; flex:0 0 auto;
+  }
+  .rowbtns{ display:flex; gap:8px; }
+  .rowbtns .iconbtn{ flex:1; width:auto; height:40px; border-radius:12px; font-family:var(--mono); font-size:11px; letter-spacing:.05em; gap:6px;}
+
+  .hint{
+    position:absolute; left:0; right:0; top:50%; transform:translateY(-50%);
+    text-align:center; z-index:15; pointer-events:none;
+    font-family:var(--mono); font-size:12px; color:rgba(244,237,224,.55);
+    letter-spacing:.05em; padding:0 30px;
+  }
+
+  #fileInput{ display:none; }
+  .hidden-el{ display:none !important; }
+  svg{ display:block; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="cam" autoplay playsinline muted></video>
+  <div id="overlayWrap">
+    <img id="overlayImg" draggable="false" alt="">
+  </div>
+  <div id="hint" class="hint">Toca «Cargar imagen» para empezar a calcar</div>
+</div>
+
+<div id="topbar">
+  <span class="tag">Calco AR</span>
+  <div style="display:flex; gap:8px;">
+    <div class="iconbtn" id="btnMirror" title="Espejar">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M18 6l-3 3 3 3M6 6l3 3-3 3M18 15l-3 3 3 3M6 15l3 3-3 3"/></svg>
+    </div>
+    <div class="iconbtn" id="btnFull" title="Pantalla completa">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+    </div>
+    <div class="iconbtn" id="btnEye" title="Ocultar controles">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+    </div>
+  </div>
+</div>
+
+<div id="dock">
+  <div class="rail">
+    <div class="chip active" id="chipImage">Cargar imagen</div>
+    <div class="chip" id="chipCenter">Centrar</div>
+    <div class="chip" id="chipReset">Reiniciar ajustes</div>
+    <div class="chip" id="chipSwitchCam">Cambiar cámara</div>
+  </div>
+  <div class="panel">
+    <div class="sliderow">
+      <label>Opac.</label>
+      <input type="range" id="rangeOpacity" min="5" max="100" value="55">
+      <span class="val" id="valOpacity">55%</span>
+    </div>
+    <div class="sliderow">
+      <label>Escala</label>
+      <input type="range" id="rangeScale" min="10" max="400" value="100">
+      <span class="val" id="valScale">100%</span>
+    </div>
+    <div class="sliderow">
+      <label>Rotar</label>
+      <input type="range" id="rangeRotate" min="-180" max="180" value="0">
+      <span class="val" id="valRotate">0°</span>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*">
+
+<script>
+(function(){
+  const cam = document.getElementById('cam');
+  const wrap = document.getElementById('overlayWrap');
+  const img = document.getElementById('overlayImg');
+  const stage = document.getElementById('stage');
+  const hint = document.getElementById('hint');
+  const fileInput = document.getElementById('fileInput');
+
+  const rOpacity = document.getElementById('rangeOpacity');
+  const rScale = document.getElementById('rangeScale');
+  const rRotate = document.getElementById('rangeRotate');
+  const vOpacity = document.getElementById('valOpacity');
+  const vScale = document.getElementById('valScale');
+  const vRotate = document.getElementById('valRotate');
+
+  const topbar = document.getElementById('topbar');
+  const dock = document.getElementById('dock');
+  const btnEye = document.getElementById('btnEye');
+  const btnFull = document.getElementById('btnFull');
+  const btnMirror = document.getElementById('btnMirror');
+  const chipImage = document.getElementById('chipImage');
+  const chipCenter = document.getElementById('chipCenter');
+  const chipReset = document.getElementById('chipReset');
+  const chipSwitchCam = document.getElementById('chipSwitchCam');
+
+  let state = { x:0, y:0, scale:1, rotate:0, mirror:1, hasImage:false };
+  let facingMode = 'environment';
+  let currentStream = null;
+
+  function applyTransform(){
+    const mirrorX = state.mirror === -1 ? -1 : 1;
+    wrap.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale * mirrorX}, ${state.scale})`;
+    img.style.opacity = rOpacity.value/100;
+  }
+
+  function centerImage(){
+    if(!img.naturalWidth) return;
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    wrap.style.left = (sw/2 - img.naturalWidth/2) + 'px';
+    wrap.style.top = (sh/2 - img.naturalHeight/2) + 'px';
+    state.x = 0; state.y = 0;
+    // fit initial scale so image width ~ 80% of screen
+    const fit = Math.min((sw*0.8)/img.naturalWidth, (sh*0.8)/img.naturalHeight, 3);
+    state.scale = fit > 0 ? fit : 1;
+    rScale.value = Math.round(state.scale*100);
+    vScale.textContent = rScale.value + '%';
+    applyTransform();
+  }
+
+  function resetAdjustments(){
+    state.rotate = 0; state.mirror = 1;
+    rRotate.value = 0; vRotate.textContent = '0°';
+    rOpacity.value = 55; vOpacity.textContent = '55%';
+    centerImage();
+    wrap.style.transform += ' rotate(0deg)';
+  }
+
+  // ---- Camera ----
+  async function startCamera(mode){
+    try{
+      if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); }
+      const constraints = { video:{ facingMode:{ ideal: mode }, width:{ideal:1920}, height:{ideal:1080} }, audio:false };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      currentStream = stream;
+      cam.srcObject = stream;
+      facingMode = mode;
+      document.getElementById('boot').remove();
+    }catch(e){
+      showBootError(e);
+    }
+  }
+
+  function showBootError(e){
+    const err = document.getElementById('err');
+    if(err){
+      err.style.display = 'block';
+      err.textContent = 'No se pudo acceder a la cámara. Comprueba los permisos de cámara del navegador, o abre este archivo directamente en tu navegador (fuera de la vista previa) si estás en un entorno con restricciones. Detalle: ' + (e && e.message ? e.message : e);
+    }
+  }
+
+  // ---- Boot screen ----
+  function buildBoot(){
+    const boot = document.createElement('div');
+    boot.id = 'boot';
+    boot.innerHTML = `
+      <div class="brand">Estudio · Calco AR</div>
+      <h1>Enciende la cámara</h1>
+      <p>Coloca el dispositivo sobre el papel, carga tu imagen de referencia y ajusta opacidad, escala y rotación para calcarla a mano.</p>
+      <button class="btn" id="btnStart">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        Activar cámara
+      </button>
+      <div id="err"></div>
+    `;
+    document.body.appendChild(boot);
+    document.getElementById('btnStart').addEventListener('click', ()=> startCamera(facingMode));
+  }
+  buildBoot();
+
+  // ---- Image loading ----
+  chipImage.addEventListener('click', ()=> fileInput.click());
+  fileInput.addEventListener('change', (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const url = URL.createObjectURL(file);
+    img.onload = ()=>{
+      state.hasImage = true;
+      hint.style.display = 'none';
+      centerImage();
+    };
+    img.src = url;
+  });
+
+  // ---- Sliders ----
+  rOpacity.addEventListener('input', ()=>{ vOpacity.textContent = rOpacity.value+'%'; applyTransform(); });
+  rScale.addEventListener('input', ()=>{
+    state.scale = rScale.value/100;
+    vScale.textContent = rScale.value+'%';
+    applyTransform();
+    updateRotateStyle();
+  });
+  rRotate.addEventListener('input', ()=>{
+    state.rotate = parseInt(rRotate.value,10);
+    vRotate.textContent = state.rotate+'°';
+    updateRotateStyle();
+  });
+
+  function updateRotateStyle(){
+    const mirrorX = state.mirror === -1 ? -1 : 1;
+    wrap.style.transform = `translate(${state.x}px, ${state.y}px) rotate(${state.rotate}deg) scale(${state.scale * mirrorX}, ${state.scale})`;
+  }
+
+  // ---- Buttons ----
+  chipCenter.addEventListener('click', centerImage);
+  chipReset.addEventListener('click', resetAdjustments);
+  chipSwitchCam.addEventListener('click', ()=>{
+    startCamera(facingMode === 'environment' ? 'user' : 'environment');
+  });
+  btnMirror.addEventListener('click', ()=>{
+    state.mirror *= -1;
+    updateRotateStyle();
+  });
+  btnFull.addEventListener('click', ()=>{
+    if(!document.fullscreenElement){ document.documentElement.requestFullscreen().catch(()=>{}); }
+    else { document.exitFullscreen().catch(()=>{}); }
+  });
+  let controlsVisible = true;
+  btnEye.addEventListener('click', ()=>{
+    controlsVisible = !controlsVisible;
+    dock.classList.toggle('hidden', !controlsVisible);
+    topbar.classList.toggle('hidden', !controlsVisible);
+  });
+
+  // ---- Drag to reposition ----
+  let dragging = false, lastX=0, lastY=0;
+  function pointerDown(x,y){ if(!state.hasImage) return; dragging = true; lastX=x; lastY=y; }
+  function pointerMove(x,y){
+    if(!dragging) return;
+    state.x += (x-lastX); state.y += (y-lastY);
+    lastX=x; lastY=y;
+    updateRotateStyle();
+  }
+  function pointerUp(){ dragging=false; }
+
+  stage.addEventListener('mousedown', e=>pointerDown(e.clientX,e.clientY));
+  window.addEventListener('mousemove', e=>pointerMove(e.clientX,e.clientY));
+  window.addEventListener('mouseup', pointerUp);
+
+  stage.addEventListener('touchstart', e=>{
+    if(e.touches.length===1){ pointerDown(e.touches[0].clientX, e.touches[0].clientY); }
+  }, {passive:true});
+  stage.addEventListener('touchmove', e=>{
+    if(e.touches.length===1){ pointerMove(e.touches[0].clientX, e.touches[0].clientY); e.preventDefault(); }
+  }, {passive:false});
+  stage.addEventListener('touchend', pointerUp);
+
+  // Pinch to zoom
+  let pinchStartDist = null, pinchStartScale = 1;
+  stage.addEventListener('touchstart', e=>{
+    if(e.touches.length===2){
+      dragging = false;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx,dy);
+      pinchStartScale = state.scale;
+    }
+  }, {passive:true});
+  stage.addEventListener('touchmove', e=>{
+    if(e.touches.length===2 && pinchStartDist){
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx,dy);
+      state.scale = Math.max(0.1, Math.min(4, pinchStartScale * (dist/pinchStartDist)));
+      rScale.value = Math.round(state.scale*100);
+      vScale.textContent = rScale.value+'%';
+      updateRotateStyle();
+      e.preventDefault();
+    }
+  }, {passive:false});
+  stage.addEventListener('touchend', e=>{
+    if(e.touches.length<2) pinchStartDist = null;
+  });
+
+  window.addEventListener('resize', ()=>{ if(state.hasImage) applyTransform(); });
+})();
+</script>
+</body>
+</html>
